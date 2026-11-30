@@ -1,0 +1,71 @@
+name: CI - Avaliacao Teste de Software
+
+# Executa em pushes e pull requests para a branch principal e permite execução manual.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# O checkout precisa apenas de leitura do conteúdo do repositório.
+permissions:
+  contents: read
+
+jobs:
+  testes-unitarios:
+    name: Testes Unitários
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # A chave do cache considera o POM e a configuração do Maven Wrapper.
+      - name: Configurar Java 21 e cache Maven
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            backend/pom.xml
+            backend/.mvn/wrapper/maven-wrapper.properties
+
+      # O wrapper está versionado sem o bit de execução.
+      - name: Dar permissão de execução ao Maven Wrapper
+        working-directory: backend
+        run: chmod +x mvnw
+
+      # O Surefire executa a suíte acadêmica e o Maven propaga falhas ao job.
+      - name: Executar os testes acadêmicos
+        working-directory: backend
+        run: ./mvnw clean test -Pavaliacao-testes
+
+  semgrep:
+    name: Análise Estática - Semgrep
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6.2.0
+        with:
+          python-version: '3.12'
+
+      # Fixa a versão do Semgrep Community Edition.
+      - name: Instalar Semgrep
+        run: python -m pip install semgrep==1.187.0
+
+      # Analisa o Java de produção e bloqueia achados de qualquer severidade.
+      - name: Analisar o código Java do backend
+        run: >-
+          semgrep scan --oss-only --metrics=off --strict --error
+          --config p/java --config p/owasp-top-ten
+          backend/src/main/java
